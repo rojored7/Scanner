@@ -1,0 +1,49 @@
+{
+  "scan_date": "2026-04-20T15:40:52",
+  "ended_at": "2026-04-20T15:40:52",
+  "duration_seconds": 0.0,
+  "paths_requested": [
+    "/mnt/data/storage_audit_live_merged/templates"
+  ],
+  "paths_scanned": [
+    "/mnt/data/storage_audit_live_merged/templates"
+  ],
+  "paths_missing": [],
+  "roots_scanned_count": 1,
+  "total_size_bytes": 28177,
+  "total_size_human": "27.52 KB",
+  "total_files": 1,
+  "total_directories": 1,
+  "largest_files": [
+    {
+      "path": "/mnt/data/storage_audit_live_merged/templates/index.html",
+      "size_bytes": 28177,
+      "size_human": "27.52 KB",
+      "extension": ".html"
+    }
+  ],
+  "largest_directories": [
+    {
+      "path": "/mnt/data/storage_audit_live_merged/templates",
+      "size_bytes": 28177,
+      "size_human": "27.52 KB"
+    }
+  ],
+  "by_extension": [
+    {
+      "extension": ".html",
+      "size_bytes": 28177,
+      "size_human": "27.52 KB"
+    }
+  ],
+  "by_bucket": [
+    {
+      "path": "/mnt/data/storage_audit_live_merged/templates",
+      "size_bytes": 28177,
+      "size_human": "27.52 KB"
+    }
+  ],
+  "by_app_profile": [],
+  "skipped_count": 0,
+  "skipped_paths": []
+}

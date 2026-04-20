@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Storage Audit Snapshot</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; background: #0b1220; color: #e5eefb; }
+    .card { background: #152338; padding: 16px; border-radius: 12px; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px; border-bottom: 1px solid rgba(255,255,255,.08); text-align: left; }
+    .muted { color: #9bb2cf; }
+  </style>
+</head>
+<body>
+  <h1>Storage Audit Snapshot</h1>
+  <div class="card">
+    <p><strong>Escaneo iniciado:</strong> 2026-04-20T15:40:52</p>
+    <p><strong>Duración:</strong> 0.0 s</p>
+    <p><strong>Total escaneado:</strong> 27.52 KB</p>
+    <p><strong>Archivos:</strong> 1</p>
+    <p><strong>Carpetas:</strong> 1</p>
+  </div>
+  <div class="card">
+    <h2>Datos crudos embebidos</h2>
+    <pre id="payload" class="muted"></pre>
+  </div>
+  <script>
+    const report = {"scan_date": "2026-04-20T15:40:52", "ended_at": "2026-04-20T15:40:52", "duration_seconds": 0.0, "paths_requested": ["/mnt/data/storage_audit_live_merged/templates"], "paths_scanned": ["/mnt/data/storage_audit_live_merged/templates"], "paths_missing": [], "roots_scanned_count": 1, "total_size_bytes": 28177, "total_size_human": "27.52 KB", "total_files": 1, "total_directories": 1, "largest_files": [{"path": "/mnt/data/storage_audit_live_merged/templates/index.html", "size_bytes": 28177, "size_human": "27.52 KB", "extension": ".html"}], "largest_directories": [{"path": "/mnt/data/storage_audit_live_merged/templates", "size_bytes": 28177, "size_human": "27.52 KB"}], "by_extension": [{"extension": ".html", "size_bytes": 28177, "size_human": "27.52 KB"}], "by_bucket": [{"path": "/mnt/data/storage_audit_live_merged/templates", "size_bytes": 28177, "size_human": "27.52 KB"}], "by_app_profile": [], "skipped_count": 0, "skipped_paths": []};
+    document.getElementById('payload').textContent = JSON.stringify(report, null, 2);
+  </script>
+</body>
+</html>

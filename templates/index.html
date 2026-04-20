@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Storage Audit Live</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="page-shell">
+    <aside class="sidebar glass">
+      <div class="brand-block">
+        <div class="brand-mark">SA</div>
+        <div>
+          <div class="eyebrow">storage audit live</div>
+          <h1>Tablero de almacenamiento</h1>
+          <p>Escaneo local con progreso en vivo, lectura ejecutiva y resultados listos para revisar sin navegar por carpetas a mano.</p>
+        </div>
+      </div>
+
+      <nav class="side-nav">
+        <a href="#configuracion">Configuración</a>
+        <a href="#estado">Estado en vivo</a>
+        <a href="#resumen">Resumen ejecutivo</a>
+        <a href="#detalle">Detalle operativo</a>
+      </nav>
+
+      <section id="configuracion" class="sidebar-section">
+        <div class="section-title-row">
+          <h2>Configuración</h2>
+          <span class="soft-pill">Modo local</span>
+        </div>
+
+        <div class="stacked-grid">
+          <div class="action-row">
+            <button id="load-defaults-btn" class="secondary small">Modo rápido</button>
+            <button id="load-full-scan-btn" class="secondary small">Disco completo</button>
+          </div>
+          <div class="action-row">
+            <button id="use-system-drive-btn" class="secondary small">Usar raíz del disco</button>
+            <button id="clear-soft-excludes-btn" class="secondary small">Quitar exclusiones suaves</button>
+            <button id="restore-soft-excludes-btn" class="secondary small">Restaurar exclusiones</button>
+          </div>
+
+          <div>
+            <label for="paths-input">Rutas a escanear</label>
+            <textarea id="paths-input" spellcheck="false">{% for path in default_paths %}{{ path }}{% if not loop.last %}
+{% endif %}{% endfor %}</textarea>
+            <p class="hint">Para ir por todo el disco, deja una sola línea con <strong>{% for path in full_scan_paths %}{{ path }}{% if not loop.last %}<br>{% endif %}{% endfor %}</strong>. Si escribes <strong>C:</strong>, se corrige automáticamente a la raíz.</p>
+          </div>
+
+          <div>
+            <label for="exclude-names-input">Nombres a excluir</label>
+            <textarea id="exclude-names-input" class="small-textarea" spellcheck="false">{% for item in default_exclude_names %}{{ item }}{% if not loop.last %}
+{% endif %}{% endfor %}</textarea>
+          </div>
+
+          <div>
+            <label for="exclude-contains-input">Fragmentos de ruta a excluir</label>
+            <textarea id="exclude-contains-input" class="small-textarea" spellcheck="false">{% for item in default_exclude_contains %}{{ item }}{% if not loop.last %}
+{% endif %}{% endfor %}</textarea>
+            <p class="hint">Las exclusiones suaves son <code>Temp</code> y <code>Cache</code>. Quítalas si quieres un barrido más bruto del disco.</p>
+          </div>
+
+          <div class="form-row split">
+            <div>
+              <label for="top-n-input">Top N</label>
+              <input id="top-n-input" type="number" min="5" max="100" value="25" />
+            </div>
+            <label class="checkbox-card">
+              <input id="follow-symlinks-input" type="checkbox" />
+              <span>
+                <strong>Seguir enlaces simbólicos</strong>
+                <small>Déjalo apagado si no quieres recorridos duplicados o ciclos incómodos.</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="sticky-actions">
+          <div class="action-row">
+            <button id="start-btn">Iniciar escaneo</button>
+            <button id="cancel-btn" class="danger" disabled>Cancelar</button>
+            <a id="json-link" class="link-button secondary small" href="/api/scan/report" target="_blank" rel="noopener">Abrir JSON</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="sidebar-section">
+        <div class="section-title-row">
+          <h2>Entorno detectado</h2>
+        </div>
+        <div class="env-grid">
+          {% for key, value in environment.items() if key in ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)'] %}
+          <div class="env-item">
+            <span>{{ key }}</span>
+            <strong title="{{ value }}">{{ value }}</strong>
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+    </aside>
+
+    <main class="main-board">
+      <section class="hero glass">
+        <div>
+          <div class="eyebrow">panel principal</div>
+          <h2>Vista ejecutiva del uso de disco</h2>
+          <p>Estado en vivo arriba. Lectura rápida, distribución y detalle abajo. Todo en la misma interfaz, sin matar el diseño por activar el escaneo completo.</p>
+        </div>
+        <div class="hero-side">
+          <div class="status-pill-row">
+            <span class="soft-pill">Salida local</span>
+            <div id="status-badge" class="badge idle">Sin ejecutar</div>
+          </div>
+          <div class="muted" id="output-files-hint">Los archivos también quedan en output/latest_report.json y output/latest_report.html</div>
+        </div>
+      </section>
+
+      <section id="estado" class="panel glass live-panel">
+        <div class="section-title-row">
+          <h2>Estado del escaneo</h2>
+          <span id="live-status-copy" class="soft-pill">Esperando inicio</span>
+        </div>
+        <div class="status-message" id="status-message">Aún no hay un escaneo en ejecución.</div>
+        <div class="progress-shell">
+          <div id="progress-track" class="progress-track">
+            <span id="progress-bar"></span>
+          </div>
+          <div class="progress-meta">
+            <span id="progress-label">0 / 0 rutas</span>
+            <span id="elapsed-count">0.0 s</span>
+          </div>
+        </div>
+
+        <div class="live-grid">
+          <div>
+            <div class="current-grid">
+              <div class="current-card">
+                <span>Ruta actual</span>
+                <strong id="current-root">-</strong>
+              </div>
+              <div class="current-card path-card">
+                <span>Punto actual</span>
+                <strong id="current-path">-</strong>
+              </div>
+            </div>
+            <div class="mini-kpi-grid">
+              <div class="mini-kpi"><span>Rutas completadas</span><strong id="root-progress">0 / 0</strong></div>
+              <div class="mini-kpi"><span>Archivos</span><strong id="files-count">0</strong></div>
+              <div class="mini-kpi"><span>Carpetas</span><strong id="dirs-count">0</strong></div>
+              <div class="mini-kpi"><span>Tamaño acumulado</span><strong id="bytes-count">0 B</strong></div>
+              <div class="mini-kpi"><span>Saltados</span><strong id="skipped-count">0</strong></div>
+              <div class="mini-kpi"><span>Rutas pedidas</span><strong id="requested-count">0</strong></div>
+            </div>
+          </div>
+          <div class="insight-stack">
+            <div class="insight-card">
+              <strong>Lectura en vivo</strong>
+              <p id="live-insight">Todavía no hay actividad. Cuando arranque el escaneo, aquí verás una lectura simple de lo que está ocurriendo.</p>
+            </div>
+            <div class="insight-card">
+              <strong>Consejo operativo</strong>
+              <p>Si vas por <code>C:\</code> completo, deja apagado el seguimiento de enlaces simbólicos. Escanearás más limpio y con menos vueltas inútiles.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="resumen" class="panel glass score-panel">
+        <div class="section-title-row">
+          <h2>Resumen ejecutivo</h2>
+          <span id="summary-stamp" class="soft-pill">Sin resultados</span>
+        </div>
+        <div id="kpi-grid" class="kpi-grid">
+          <div class="empty-state">Todavía no hay resultados para pintar el tablero.</div>
+        </div>
+      </section>
+
+      <section class="panel glass chart-panel">
+        <div class="section-title-row">
+          <h2>Distribución principal</h2>
+          <span class="soft-pill">Top del reporte</span>
+        </div>
+        <div class="chart-grid">
+          <div class="table-card">
+            <h3>Carpetas dominantes</h3>
+            <div id="bucket-bars" class="chart-body empty-state">Sin datos.</div>
+          </div>
+          <div class="table-card">
+            <h3>Aplicativos estimados</h3>
+            <div id="app-bars" class="chart-body empty-state">Sin datos.</div>
+          </div>
+          <div class="table-card">
+            <h3>Extensiones dominantes</h3>
+            <div id="ext-donut" class="donut-layout empty-state">Sin datos.</div>
+          </div>
+          <div class="table-card">
+            <h3>Hallazgos rápidos</h3>
+            <div id="quick-findings" class="insight-stack empty-state">Sin datos.</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="detalle" class="panel glass">
+        <div class="section-title-row">
+          <h2>Detalle operativo</h2>
+          <span class="soft-pill">Top y omitidos</span>
+        </div>
+        <div class="detail-grid">
+          <div class="table-card">
+            <h3>Carpetas más pesadas</h3>
+            <div class="table-wrap"><table><thead><tr><th>#</th><th>Ruta</th><th>Tamaño</th></tr></thead><tbody id="largest-directories-body"><tr><td colspan="3">Sin datos.</td></tr></tbody></table></div>
+          </div>
+          <div class="table-card">
+            <h3>Archivos más pesados</h3>
+            <div class="table-wrap"><table><thead><tr><th>#</th><th>Archivo</th><th>Tamaño</th></tr></thead><tbody id="largest-files-body"><tr><td colspan="3">Sin datos.</td></tr></tbody></table></div>
+          </div>
+          <div class="table-card">
+            <h3>Peso por extensión</h3>
+            <div class="table-wrap"><table><thead><tr><th>#</th><th>Extensión</th><th>Tamaño</th></tr></thead><tbody id="by-extension-body"><tr><td colspan="3">Sin datos.</td></tr></tbody></table></div>
+          </div>
+          <div class="table-card">
+            <h3>Aplicativos estimados</h3>
+            <div class="table-wrap"><table><thead><tr><th>#</th><th>Aplicativo</th><th>Tamaño</th></tr></thead><tbody id="by-app-body"><tr><td colspan="3">Sin datos.</td></tr></tbody></table></div>
+          </div>
+          <div class="table-card full-width">
+            <h3>Rutas omitidas</h3>
+            <div class="table-wrap"><table><thead><tr><th>#</th><th>Ruta</th><th>Motivo</th></tr></thead><tbody id="skipped-body"><tr><td colspan="3">Sin datos.</td></tr></tbody></table></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const state = {
+      poller: null,
+      lastStatus: null,
+      report: null,
+      defaultsQuick: null,
+      defaultsFull: null,
+    };
+
+    const els = {
+      pathsInput: document.getElementById('paths-input'),
+      excludeNamesInput: document.getElementById('exclude-names-input'),
+      excludeContainsInput: document.getElementById('exclude-contains-input'),
+      topNInput: document.getElementById('top-n-input'),
+      followSymlinksInput: document.getElementById('follow-symlinks-input'),
+      startBtn: document.getElementById('start-btn'),
+      cancelBtn: document.getElementById('cancel-btn'),
+      loadDefaultsBtn: document.getElementById('load-defaults-btn'),
+      loadFullScanBtn: document.getElementById('load-full-scan-btn'),
+      useSystemDriveBtn: document.getElementById('use-system-drive-btn'),
+      clearSoftExcludesBtn: document.getElementById('clear-soft-excludes-btn'),
+      restoreSoftExcludesBtn: document.getElementById('restore-soft-excludes-btn'),
+      statusBadge: document.getElementById('status-badge'),
+      liveStatusCopy: document.getElementById('live-status-copy'),
+      statusMessage: document.getElementById('status-message'),
+      progressTrack: document.getElementById('progress-track'),
+      progressBar: document.getElementById('progress-bar'),
+      progressLabel: document.getElementById('progress-label'),
+      currentRoot: document.getElementById('current-root'),
+      currentPath: document.getElementById('current-path'),
+      rootProgress: document.getElementById('root-progress'),
+      filesCount: document.getElementById('files-count'),
+      dirsCount: document.getElementById('dirs-count'),
+      bytesCount: document.getElementById('bytes-count'),
+      skippedCount: document.getElementById('skipped-count'),
+      requestedCount: document.getElementById('requested-count'),
+      elapsedCount: document.getElementById('elapsed-count'),
+      liveInsight: document.getElementById('live-insight'),
+      summaryStamp: document.getElementById('summary-stamp'),
+      kpiGrid: document.getElementById('kpi-grid'),
+      bucketBars: document.getElementById('bucket-bars'),
+      appBars: document.getElementById('app-bars'),
+      extDonut: document.getElementById('ext-donut'),
+      quickFindings: document.getElementById('quick-findings'),
+      largestDirectoriesBody: document.getElementById('largest-directories-body'),
+      largestFilesBody: document.getElementById('largest-files-body'),
+      byExtensionBody: document.getElementById('by-extension-body'),
+      byAppBody: document.getElementById('by-app-body'),
+      skippedBody: document.getElementById('skipped-body'),
+    };
+
+    function linesToArray(text) {
+      return text.split(/\r?\n+/).map(v => v.trim()).filter(Boolean);
+    }
+
+    function setLines(element, values) {
+      element.value = (values || []).join('\n');
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    }
+
+    function humanBytes(value) {
+      const n = Number(value || 0);
+      if (n < 1024) return `${n} B`;
+      const units = ['KB', 'MB', 'GB', 'TB', 'PB'];
+      let size = n;
+      for (const unit of units) {
+        size /= 1024;
+        if (size < 1024 || unit === units[units.length - 1]) {
+          return `${size.toFixed(2)} ${unit}`;
+        }
+      }
+      return `${n} B`;
+    }
+
+    function pct(value, total) {
+      if (!total) return 0;
+      return Math.max(0, Math.min(100, (Number(value || 0) / Number(total || 1)) * 100));
+    }
+
+    function setBadge(status) {
+      els.statusBadge.className = `badge ${status}`;
+      const labels = {
+        idle: 'Sin ejecutar',
+        running: 'Ejecutando',
+        completed: 'Completado',
+        cancelled: 'Cancelado',
+        error: 'Error'
+      };
+      const label = labels[status] || status;
+      els.statusBadge.textContent = label;
+      els.liveStatusCopy.textContent = label;
+    }
+
+    function statusInsight(data) {
+      if (data.status === 'running') {
+        return `Va en ${escapeHtml(data.current_root || 'la ruta actual')}. Ya pasó por ${Number(data.scanned_directories || 0).toLocaleString('es-CO')} carpetas y ${Number(data.scanned_files || 0).toLocaleString('es-CO')} archivos.`;
+      }
+      if (data.status === 'completed') {
+        return 'El escaneo terminó. Ya puedes leer el tablero y bajar al detalle para ver rutas pesadas, extensiones dominantes y omitidos.';
+      }
+      if (data.status === 'error') {
+        return 'El motor se cayó. El mensaje exacto está arriba; con eso se corrige sin adivinar.';
+      }
+      if (data.status === 'cancelled') {
+        return 'El escaneo fue cancelado. Lo ya procesado no sigue creciendo hasta que lances uno nuevo.';
+      }
+      return 'Todavía no hay actividad. Cuando arranque el escaneo, aquí verás una lectura simple de lo que está ocurriendo.';
+    }
+
+    function updateStatus(data) {
+      state.lastStatus = data;
+      setBadge(data.status);
+      els.statusMessage.textContent = data.error ? `${data.message} ${data.error}` : data.message;
+      els.currentRoot.textContent = data.current_root || '-';
+      els.currentPath.textContent = data.current_path || '-';
+      els.rootProgress.textContent = `${data.current_root_index || 0} / ${data.roots_total || 0}`;
+      els.progressLabel.textContent = `${data.current_root_index || 0} / ${data.roots_total || 0} rutas`;
+      els.filesCount.textContent = Number(data.scanned_files || 0).toLocaleString('es-CO');
+      els.dirsCount.textContent = Number(data.scanned_directories || 0).toLocaleString('es-CO');
+      els.bytesCount.textContent = humanBytes(data.scanned_bytes || 0);
+      els.skippedCount.textContent = Number(data.skipped_count || 0).toLocaleString('es-CO');
+      els.requestedCount.textContent = Number((data.paths_requested || []).length).toLocaleString('es-CO');
+      els.elapsedCount.textContent = `${Number(data.elapsed_seconds || 0).toFixed(1)} s`;
+      els.liveInsight.textContent = statusInsight(data);
+
+      const running = data.status === 'running';
+      els.startBtn.disabled = running;
+      els.cancelBtn.disabled = !running;
+      const progress = pct(data.current_root_index || 0, data.roots_total || 0);
+      els.progressBar.style.width = `${progress}%`;
+      els.progressTrack.classList.toggle('completed-track', data.status === 'completed');
+
+      if (data.status === 'completed') {
+        fetchReport();
+        stopPolling();
+      } else if (data.status === 'error' || data.status === 'cancelled') {
+        stopPolling();
+      }
+    }
+
+    function buildKpis(report) {
+      const cards = [
+        ['Total escaneado', report.total_size_human, 'Volumen total encontrado en las rutas procesadas.'],
+        ['Archivos', Number(report.total_files || 0).toLocaleString('es-CO'), 'Cantidad de archivos que sí alcanzó a medir.'],
+        ['Carpetas', Number(report.total_directories || 0).toLocaleString('es-CO'), 'Directorios visitados durante el recorrido.'],
+        ['Duración', `${Number(report.duration_seconds || 0).toFixed(2)} s`, 'Tiempo real del barrido.'],
+        ['Rutas escaneadas', Number(report.roots_scanned_count || 0).toLocaleString('es-CO'), 'Raíces que sí se procesaron.'],
+        ['Omitidos', Number(report.skipped_count || 0).toLocaleString('es-CO'), 'Rutas o archivos que no se leyeron por exclusión o permisos.'],
+        ['Top archivo', report.largest_files?.[0]?.size_human || '0 B', report.largest_files?.[0]?.path || 'Sin datos.'],
+        ['Top carpeta', report.largest_directories?.[0]?.size_human || '0 B', report.largest_directories?.[0]?.path || 'Sin datos.'],
+      ];
+      els.kpiGrid.innerHTML = cards.map(([label, value, note]) => `
+        <div class="kpi-card">
+          <span>${escapeHtml(label)}</span>
+          <strong>${escapeHtml(value)}</strong>
+          <small>${escapeHtml(note)}</small>
+        </div>
+      `).join('');
+      els.summaryStamp.textContent = report.ended_at || report.scan_date || 'Con datos';
+    }
+
+    function renderBarList(target, items, labelKey, valueKey, noteBuilder, emptyMessage) {
+      if (!items || !items.length) {
+        target.className = 'chart-body empty-state';
+        target.textContent = emptyMessage;
+        return;
+      }
+      target.className = 'chart-body';
+      const max = Math.max(...items.map(item => Number(item[valueKey] || 0)), 1);
+      target.innerHTML = items.map(item => {
+        const value = Number(item[valueKey] || 0);
+        const width = Math.max(3, (value / max) * 100);
+        return `
+          <div class="bar-row">
+            <div class="bar-head">
+              <div>
+                <strong>${escapeHtml(item[labelKey])}</strong>
+                <small>${escapeHtml(noteBuilder(item))}</small>
+              </div>
+              <span>${escapeHtml(item.size_human || humanBytes(value))}</span>
+            </div>
+            <div class="bar-track"><span style="width:${width}%"></span></div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderDonut(target, items) {
+      if (!items || !items.length) {
+        target.className = 'donut-layout empty-state';
+        target.textContent = 'Sin datos.';
+        return;
+      }
+      const top = items.slice(0, 6);
+      const total = top.reduce((acc, item) => acc + Number(item.size_bytes || 0), 0) || 1;
+      const colors = ['#62d0ff', '#7c8cff', '#34d399', '#f59e0b', '#fb7185', '#a78bfa'];
+      let angle = 0;
+      const slices = top.map((item, index) => {
+        const share = (Number(item.size_bytes || 0) / total) * 100;
+        const start = angle;
+        angle += share;
+        return `${colors[index]} ${start}% ${angle}%`;
+      }).join(', ');
+      target.className = 'donut-layout';
+      target.innerHTML = `
+        <div class="donut-card">
+          <div class="donut-ring" style="background: conic-gradient(${slices});">
+            <div class="donut-center">
+              <div>
+                <strong>${top.length}</strong>
+                <span>extensiones top</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="legend-list">
+          ${top.map((item, index) => `
+            <div class="legend-item">
+              <span class="swatch" style="background:${colors[index]}"></span>
+              <div>
+                <strong>${escapeHtml(item.extension)}</strong>
+                <small>${escapeHtml(item.size_human)} · ${pct(item.size_bytes, total).toFixed(1)}%</small>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderFindings(report) {
+      const findings = [];
+      const topFile = report.largest_files?.[0];
+      const topDir = report.largest_directories?.[0];
+      const topExt = report.by_extension?.[0];
+      const topApp = report.by_app_profile?.[0];
+
+      if (topDir) findings.push(['Carpeta dominante', `${topDir.path} concentra ${topDir.size_human}.`]);
+      if (topFile) findings.push(['Archivo más pesado', `${topFile.path} pesa ${topFile.size_human}.`]);
+      if (topExt) findings.push(['Extensión dominante', `${topExt.extension} acumula ${topExt.size_human}.`]);
+      if (topApp) findings.push(['Aplicativo estimado', `${topApp.name} aparece con ${topApp.size_human}.`]);
+      findings.push(['Rutas omitidas', `${Number(report.skipped_count || 0).toLocaleString('es-CO')} elementos quedaron por fuera por permisos, exclusiones o errores.`]);
+
+      els.quickFindings.className = 'insight-stack';
+      els.quickFindings.innerHTML = findings.map(([title, text]) => `
+        <div class="insight-card">
+          <strong>${escapeHtml(title)}</strong>
+          <p>${escapeHtml(text)}</p>
+        </div>
+      `).join('');
+    }
+
+    function renderTable(target, rows, kind, cols = 3) {
+      if (!rows || !rows.length) {
+        target.innerHTML = `<tr><td colspan="${cols}">Sin datos.</td></tr>`;
+        return;
+      }
+      target.innerHTML = rows.map((row, index) => {
+        if (kind === 'skip') {
+          return `
+            <tr>
+              <td>${index + 1}</td>
+              <td class="mono">${escapeHtml(row.path || '-')}</td>
+              <td>${escapeHtml(row.reason || '-')}</td>
+            </tr>
+          `;
+        }
+        let label = '';
+        if (kind === 'dir') label = row.path;
+        if (kind === 'file') label = row.path;
+        if (kind === 'ext') label = row.extension;
+        if (kind === 'app') label = row.name;
+        return `
+          <tr>
+            <td>${index + 1}</td>
+            <td class="mono">${escapeHtml(label)}</td>
+            <td>${escapeHtml(row.size_human || humanBytes(row.size_bytes || 0))}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderReport(report) {
+      state.report = report;
+      buildKpis(report);
+      renderBarList(els.bucketBars, (report.by_bucket || []).slice(0, 8), 'path', 'size_bytes', () => 'Bucket principal del escaneo', 'Sin datos.');
+      renderBarList(els.appBars, (report.by_app_profile || []).slice(0, 8), 'name', 'size_bytes', () => 'Consumo estimado por rutas conocidas', 'No se detectaron aplicativos conocidos.');
+      renderDonut(els.extDonut, report.by_extension || []);
+      renderFindings(report);
+      renderTable(els.largestDirectoriesBody, report.largest_directories || [], 'dir');
+      renderTable(els.largestFilesBody, report.largest_files || [], 'file');
+      renderTable(els.byExtensionBody, report.by_extension || [], 'ext');
+      renderTable(els.byAppBody, report.by_app_profile || [], 'app');
+      renderTable(els.skippedBody, (report.skipped_paths || []).slice(0, 100), 'skip', 3);
+    }
+
+    function stopPolling() {
+      if (state.poller) {
+        clearInterval(state.poller);
+        state.poller = null;
+      }
+    }
+
+    function startPolling() {
+      stopPolling();
+      state.poller = setInterval(fetchStatus, 800);
+    }
+
+    async function fetchDefaults() {
+      const response = await fetch('/api/defaults');
+      const data = await response.json();
+      state.defaultsQuick = data;
+      state.defaultsFull = {
+        paths: data.full_scan_paths || [],
+        exclude_names: data.exclude_names || [],
+        exclude_contains: data.exclude_contains_full || [],
+      };
+    }
+
+    function applyQuickMode() {
+      if (!state.defaultsQuick) return;
+      setLines(els.pathsInput, state.defaultsQuick.paths || []);
+      setLines(els.excludeNamesInput, state.defaultsQuick.exclude_names || []);
+      setLines(els.excludeContainsInput, state.defaultsQuick.exclude_contains || []);
+    }
+
+    function applyFullMode() {
+      if (!state.defaultsFull) return;
+      setLines(els.pathsInput, state.defaultsFull.paths || []);
+      setLines(els.excludeNamesInput, state.defaultsQuick?.exclude_names || []);
+      setLines(els.excludeContainsInput, state.defaultsFull.exclude_contains || []);
+    }
+
+    function applySystemDriveOnly() {
+      if (!state.defaultsFull) return;
+      setLines(els.pathsInput, state.defaultsFull.paths || []);
+    }
+
+    function clearSoftExcludes() {
+      els.excludeContainsInput.value = '';
+    }
+
+    function restoreSoftExcludes() {
+      setLines(els.excludeContainsInput, state.defaultsQuick?.exclude_contains || []);
+    }
+
+    async function fetchStatus() {
+      const response = await fetch('/api/scan/status');
+      const data = await response.json();
+      updateStatus(data);
+      if (data.report_ready && !state.report) {
+        fetchReport();
+      }
+    }
+
+    async function fetchReport() {
+      const response = await fetch('/api/scan/report');
+      if (!response.ok) return;
+      const data = await response.json();
+      renderReport(data);
+    }
+
+    async function startScan() {
+      const payload = {
+        paths: linesToArray(els.pathsInput.value),
+        exclude_names: linesToArray(els.excludeNamesInput.value),
+        exclude_contains: linesToArray(els.excludeContainsInput.value),
+        top_n: Number(els.topNInput.value || 25),
+        follow_symlinks: els.followSymlinksInput.checked,
+      };
+      const response = await fetch('/api/scan/start', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        alert(data.detail || 'No se pudo iniciar el escaneo.');
+        return;
+      }
+      state.report = null;
+      updateStatus(data);
+      startPolling();
+    }
+
+    async function cancelScan() {
+      const response = await fetch('/api/scan/cancel', {method: 'POST'});
+      const data = await response.json();
+      updateStatus(data);
+    }
+
+    els.loadDefaultsBtn.addEventListener('click', applyQuickMode);
+    els.loadFullScanBtn.addEventListener('click', applyFullMode);
+    els.useSystemDriveBtn.addEventListener('click', applySystemDriveOnly);
+    els.clearSoftExcludesBtn.addEventListener('click', clearSoftExcludes);
+    els.restoreSoftExcludesBtn.addEventListener('click', restoreSoftExcludes);
+    els.startBtn.addEventListener('click', startScan);
+    els.cancelBtn.addEventListener('click', cancelScan);
+
+    (async function init() {
+      await fetchDefaults();
+      await fetchStatus();
+    })();
+  </script>
+</body>
+</html>
